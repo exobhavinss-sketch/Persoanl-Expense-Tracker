@@ -2,7 +2,7 @@
 
 A private personal-finance application for tracking income and expenses, built with **Next.js 16** and **Supabase** (PostgreSQL, Auth, Storage, Row Level Security).
 
-The database layer (Phase 3) is designed and documented, and the migration set has been applied and verified against the hosted Supabase project (Phase 4). The web UI is currently the Next.js starter scaffold with Supabase client wiring in place; feature screens are built on top of the schema in the next phase.
+The database layer (Phase 3) is designed and documented, and the migration set has been applied and verified against the hosted Supabase project (Phase 4). Phase 5 adds the authentication layer: server-verified Supabase Auth sessions, sign-in, password recovery, sign-out, route protection, and profile display. Feature screens are built on top of the protected workspace in subsequent phases.
 
 ## Status
 
@@ -11,7 +11,7 @@ The database layer (Phase 3) is designed and documented, and the migration set h
 | 1–2 | Project setup, Supabase project and clients | Done |
 | 3 | Database design and documentation | Done |
 | 4 | Hosted migrations, constraints, RLS, storage, analytics views | Done — verified read-only against hosted Postgres 17 |
-| 5 | Application features (auth flow, ledger, budgets, receipts, analytics UI) | Next |
+| 5 | Authentication and protected workspace shell (sign-in, recovery, sign-out, profile) | Done - feature screens follow; authenticated flows need credential verification |
 
 Post-migration verification confirmed on the hosted project:
 
@@ -192,3 +192,22 @@ supabase db advisors --linked --type security
 - Signup trigger and SECURITY DEFINER functions pin an empty `search_path`, and application functions are not executable by `anon` or `authenticated`.
 - Receipt files are stored in a private bucket and accessed through owner-scoped policies; receipts are never exposed via public URLs.
 - The schema is multi-user-safe, while the product is intended for a single authorized account — before production, disable public signups, enable email confirmations, and enforce an allowlist in server-side code.
+
+## Developer
+
+**Bhavin Shankur** — Open Source Project Developer  
+B.Tech – Artificial Intelligence and Machine Learning, MIT Vishwaprayag University
+
+### About the Developer
+
+Hi, I'm Bhavin Shankur, an Open Source Project Developer and B.Tech student specializing in Artificial Intelligence and Machine Learning at MIT Vishwaprayag University.
+
+I'm passionate about software development, building practical applications, exploring emerging technologies, and creating solutions to real-world problems.
+
+I enjoy working with modern web technologies, databases, and AI-powered tools to develop useful, accessible, and reliable software.
+
+This Personal Expense Tracker is one of my projects, built to explore modern full-stack development while creating a practical financial management solution.
+
+### Developer Links
+
+- GitHub: [https://github.com/exobhavinss-sketch](https://github.com/exobhavinss-sketch)

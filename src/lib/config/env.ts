@@ -4,7 +4,7 @@ const REQUIRED_PUBLIC_ENV = {
 } as const;
 
 const PLACEHOLDER_PATTERN =
-  /(?:^|[_\-\s])(?:your|placeholder|example|changeme|change[_-]?me|replace[_-]?me|todo|xxx+)(?:[_-\s]|$)|your_supabase|supabase_project_url|supabase_publishable_key/i;
+  /(?:^|[^a-z0-9])(?:your|placeholder|example|changeme|change[_-]?me|replace[_-]?me|todo|xxx+)(?:[^a-z0-9]|$)|your_supabase|supabase_project_url|supabase_publishable_key|<[^>]+>/i;
 
 const LOCAL_HTTP_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
