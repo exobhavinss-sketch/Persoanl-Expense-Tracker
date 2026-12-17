@@ -1,0 +1,7 @@
+-- supabase/seed.sql
+-- Intentionally empty.
+--
+-- Default profile rows, 17 categories, and 8 payment methods are provisioned
+-- per user by migrations 001-003 (backfills for existing auth.users and the
+-- on_auth_user_created trigger for new users). Do not duplicate those inserts
+-- here. Add local-only test data below only if needed; never use real data.
