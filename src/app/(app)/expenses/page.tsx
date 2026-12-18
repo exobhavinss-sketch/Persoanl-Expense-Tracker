@@ -1,8 +1,5 @@
 import type { Metadata } from "next";
-import { TrendingDown } from "lucide-react";
-import { ModulePlaceholder } from "@/components/layout/module-placeholder";
-import { PageHeader } from "@/components/layout/page-header";
-import { requireUser } from "@/lib/auth/server";
+import { TransactionsPageView } from "@/components/transactions/transactions-page-view";
 
 export const metadata: Metadata = {
   title: "Expenses",
@@ -10,22 +7,23 @@ export const metadata: Metadata = {
 
 export const instant = false;
 
-export default async function ExpensesPage() {
-  await requireUser();
+type ExpensesPageProps = {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
+
+export default async function ExpensesPage({
+  searchParams,
+}: ExpensesPageProps) {
+  const resolvedSearchParams = await searchParams;
 
   return (
-    <>
-      <PageHeader
-        eyebrow="Workspace"
-        title="Expenses"
-        description="Understand where your money goes, category by category, with receipts close at hand."
-      />
-      <ModulePlaceholder
-        icon={TrendingDown}
-        title="Expense tracking"
-        description="A private home for spending records, categories, and receipts."
-        detail="Expense entry, categories, and receipt attachments will arrive in a later phase. This page intentionally shows no generated spending data."
-      />
-    </>
+    <TransactionsPageView
+      basePath="/expenses"
+      forcedType="expense"
+      eyebrow="Workspace"
+      title="Expenses"
+      description="Understand where your money goes, category by category, with Needs/Wants classification for every expense."
+      searchParams={resolvedSearchParams}
+    />
   );
 }

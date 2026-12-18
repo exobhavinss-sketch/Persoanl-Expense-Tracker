@@ -2,7 +2,7 @@
 
 A private personal-finance application for tracking income and expenses, built with **Next.js 16** and **Supabase** (PostgreSQL, Auth, Storage, Row Level Security).
 
-The database layer (Phase 3) is designed and documented, and the migration set has been applied and verified against the hosted Supabase project (Phase 4). Phase 5 adds the authentication layer: server-verified Supabase Auth sessions, sign-in, password recovery, sign-out, route protection, and profile display. Feature screens are built on top of the protected workspace in subsequent phases.
+The database layer (Phase 3) is designed and documented, and the migration set has been applied and verified against the hosted Supabase project (Phase 4). Phase 5 adds the authentication layer: server-verified Supabase Auth sessions, sign-in, password recovery, sign-out, route protection, and profile display. Phase 6 adds transaction management: add, edit, and delete transactions, a searchable/filterable/sortable ledger, and real totals and recent activity on the dashboard.
 
 ## Status
 
@@ -12,6 +12,7 @@ The database layer (Phase 3) is designed and documented, and the migration set h
 | 3 | Database design and documentation | Done |
 | 4 | Hosted migrations, constraints, RLS, storage, analytics views | Done — verified read-only against hosted Postgres 17 |
 | 5 | Authentication and protected workspace shell (sign-in, recovery, sign-out, profile) | Done - feature screens follow; authenticated flows need credential verification |
+| 6 | Transaction management (add/edit/delete, history search/filters/sorting/pagination, dashboard totals and recent transactions) | Done - automated checks pass; authenticated UI flows need sign-in verification |
 
 Post-migration verification confirmed on the hosted project:
 
@@ -22,7 +23,7 @@ Post-migration verification confirmed on the hosted project:
 - Private **`receipts`** bucket with 4 owner-folder Storage policies.
 - **5 analytics views**, all `security_invoker = true`.
 
-A local verification report is written to `reports/PHASE-4-POST-MIGRATION-VERIFICATION.md` (the `reports/` directory is git-ignored).
+A local verification report is written to `reports/PHASE-4-POST-MIGRATION-VERIFICATION.md` and the Phase 6 implementation notes to `reports/PHASE-6-COMPLETION-REPORT.md` (the `reports/` directory is git-ignored).
 
 ## Tech stack
 
@@ -139,6 +140,38 @@ Open [http://localhost:3000](http://localhost:3000).
 | `npm run start` | Serve the production build |
 | `npm run lint` | Run ESLint |
 
+## Transaction management
+
+Phase 6 turns the placeholder transaction screens and dashboard cards into a working, user-scoped ledger. No schema migration was needed — it builds on the existing `transactions` table, composite foreign keys, `CHECK` constraints, RLS policies, and the `v_monthly_financial_summary` view.
+
+### Routes
+
+| Route | Purpose |
+| --- | --- |
+| `/transactions` | Full ledger for all income and expenses, with a type filter |
+| `/income` | Income-only history; the type is forced server-side and income categories are shown |
+| `/expenses` | Expense-only history; the type is forced server-side and Needs/Wants classification is shown |
+
+All three routes share one `TransactionsPageView` server component and the same client components, so behavior and design stay consistent without duplicated page logic.
+
+### Features
+
+- **Add transaction:** modal form with Income/Expense selector, title, positive INR amount, category, payment method, date, optional description, and Needs/Wants classification (required for expenses only). Validated with React Hook Form + Zod on the client and re-validated with the same schema in the Server Action. Disables inputs/submit while pending, locks duplicate submits, and reports success/failure via inline alert and toast.
+- **Edit transaction:** the same pre-filled form; server re-validates and re-checks ownership. Switching Expense → Income hides and clears Needs/Wants and stores `spending_type = NULL`; Income → Expense requires choosing Needs or Wants.
+- **Delete transaction:** confirmation dialog names the transaction (title, type, amount, category, date) with Cancel focused by default; delete is server-verified, user-scoped, and confirmed before the row disappears.
+- **History:** every row shows category icon, title, income/expense badge and color distinction, Needs/Wants badge for expenses, formatted INR amount, category, payment method, date, optional description, and edit/delete actions.
+- **Search, filters, sorting:** URL-driven GET form. Search matches title or description; filters cover type (`/transactions` only), category, payment method, date range, and Needs/Wants; sorting offers newest, oldest, highest amount, and lowest amount. All filters combine in one user-scoped query; pagination keeps filters and sort intact (10 transactions per page). Empty states distinguish "no transactions yet", "no matches", and out-of-range pages.
+- **Dashboard:** existing summary cards now show real all-time **Current balance** (income − expenses), **Total income**, and **Total expenses** in INR; a new **Recent transactions** section lists the five newest entries (or a real empty/error state). The Budgets card remains a marked placeholder for a later phase.
+- **Money formatting:** amounts are converted to integer paise for arithmetic and formatted with `Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" })` (e.g. `₹1,23,456.78`).
+
+### Validation and ownership rules
+
+- Amounts must be positive, up to 2 decimals, and within `numeric(12,2)` limits (`9,999,999,999.99`).
+- An expense requires `spending_type` of `need` or `want`; income stores `NULL`. Legacy `unclassified` expenses display as "Unclassified" and require choosing Needs/Wants when edited.
+- Category must belong to the signed-in user and match the transaction type; payment method must belong to the signed-in user.
+- Dates must be real calendar dates between `2000-01-01` and `2100-12-31`; titles are 1–120 characters; descriptions are ≤500 characters.
+- `user_id` is never accepted from client input; Server Actions derive it from the verified session and scope every read/update/delete by both `id` and `user_id`, in addition to RLS.
+
 ## Supabase workflow
 
 ### Local stack
@@ -167,20 +200,35 @@ supabase db advisors --linked --type security
 ```
 .
 ├─ src/
-│  ├─ app/                     # Next.js App Router (layout, page, styles)
+│  ├─ app/
+│  │  ├─ (app)/                  # Protected workspace (dashboard, transactions, income, expenses, ...)
+│  │  │  ├─ layout.tsx           # requireUser() + AppShell + Toaster
+│  │  │  ├─ dashboard/page.tsx   # Real totals and recent transactions
+│  │  │  ├─ transactions/page.tsx
+│  │  │  ├─ income/page.tsx
+│  │  │  └─ expenses/page.tsx
+│  │  ├─ (auth)/                 # Sign-in, forgot/reset password
+│  │  ├─ actions/                # Server Actions (auth.ts, transactions.ts)
+│  │  └─ auth/callback/          # OAuth/email callback route
+│  ├─ components/
+│  │  ├─ auth/                   # Auth forms and card layout
+│  │  ├─ layout/                 # AppShell, PageHeader, navigation, logout form
+│  │  ├─ transactions/           # Shared form, dialogs, filters, list, page view, badges/icons
+│  │  └─ ui/                     # Hand-rolled primitives (button, input, select, textarea, dialog, alert, toaster, ...)
 │  ├─ lib/
-│  │  ├─ config/env.ts         # validated public Supabase env
-│  │  └─ supabase/
-│  │     ├─ client.ts          # browser client
-│  │     └─ server.ts          # server client (cookies)
-│  └─ proxy.ts                 # session refresh proxy
+│  │  ├─ auth/                   # Session guards, redirect rules, validation, display helpers
+│  │  ├─ config/env.ts           # Validated public Supabase env
+│  │  ├─ supabase/               # Browser/client, server client, cookie helpers
+│  │  ├─ transactions/           # Types, INR/date formatting, Zod schema, URL filters, Supabase queries
+│  │  └─ utils/cn.ts
+│  └─ proxy.ts                   # Session refresh and route protection proxy
 ├─ supabase/
-│  ├─ config.toml              # local stack + linked project config
-│  ├─ migrations/              # 001–014 SQL migrations
-│  ├─ seed.sql                 # comment-only by design
-│  └─ .temp/                   # local CLI state (git-ignored)
-├─ docs/database/              # schema, RLS, analytics, indexing docs
-├─ reports/                    # local verification reports (git-ignored)
+│  ├─ config.toml                # Local stack + linked project config
+│  ├─ migrations/                # 001–014 SQL migrations
+│  ├─ seed.sql                   # Comment-only by design
+│  └─ .temp/                     # Local CLI state (git-ignored)
+├─ docs/database/                # Schema, RLS, analytics, indexing docs
+├─ reports/                      # Local verification reports (git-ignored)
 ├─ .env.example
 └─ package.json
 ```
@@ -189,6 +237,7 @@ supabase db advisors --linked --type security
 
 - Every table has RLS enabled; policies target `authenticated` only and filter on `auth.uid()`.
 - `anon` has no table or view privileges; `service_role` is server-side only and never used in client code.
+- Transaction Server Actions verify the session with `getCurrentUser()` before parsing input, never trust a client `user_id`, re-validate with the shared Zod schema, check category/payment-method ownership, and scope updates/deletes by both row id and `user_id`. Query filters are sanitized before building PostgREST search expressions, and client-facing errors are static messages.
 - Signup trigger and SECURITY DEFINER functions pin an empty `search_path`, and application functions are not executable by `anon` or `authenticated`.
 - Receipt files are stored in a private bucket and accessed through owner-scoped policies; receipts are never exposed via public URLs.
 - The schema is multi-user-safe, while the product is intended for a single authorized account — before production, disable public signups, enable email confirmations, and enforce an allowlist in server-side code.
