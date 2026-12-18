@@ -89,6 +89,7 @@ function mapDbError(code: string | undefined, fallback: string): string {
 function revalidateBudgetPaths(): void {
   revalidatePath("/budgets");
   revalidatePath("/dashboard");
+  revalidatePath("/food");
 }
 
 async function verifyCategory(

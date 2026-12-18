@@ -1,31 +1,29 @@
 import type { Metadata } from "next";
-import { UtensilsCrossed } from "lucide-react";
-import { ModulePlaceholder } from "@/components/layout/module-placeholder";
-import { PageHeader } from "@/components/layout/page-header";
-import { requireUser } from "@/lib/auth/server";
+import { FoodPageView } from "@/components/food/food-page-view";
+import { getTodayInTimeZone } from "@/lib/budgets/dates";
+import { getCurrentProfile, requireUser } from "@/lib/auth/server";
+import { getFoodPageData } from "@/lib/food/queries";
+import { parseFoodFilters } from "@/lib/food/validation";
+import type { SearchParamsRecord } from "@/lib/transactions/filters";
 
 export const metadata: Metadata = {
-  title: "Food",
+  title: "Food & Dining",
 };
 
 export const instant = false;
 
-export default async function FoodPage() {
-  await requireUser();
+type FoodPageProps = {
+  searchParams: Promise<SearchParamsRecord>;
+};
 
-  return (
-    <>
-      <PageHeader
-        eyebrow="Workspace"
-        title="Food"
-        description="A focused view of meals, groceries, and dining out."
-      />
-      <ModulePlaceholder
-        icon={UtensilsCrossed}
-        title="Food spending"
-        description="A dedicated place for food-related spending once records exist."
-        detail="Food and dining summaries will be added in a later phase. No sample meal records are displayed."
-      />
-    </>
-  );
+export default async function FoodPage({ searchParams }: FoodPageProps) {
+  const user = await requireUser();
+  const profile = await getCurrentProfile();
+  const params = await searchParams;
+
+  const today = getTodayInTimeZone(profile?.timezone);
+  const filters = parseFoodFilters(params, today);
+  const result = await getFoodPageData(user.id, filters, profile?.timezone);
+
+  return <FoodPageView result={result} />;
 }

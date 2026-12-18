@@ -80,6 +80,7 @@ function revalidateLedgerPaths(): void {
   revalidatePath("/expenses");
   revalidatePath("/budgets");
   revalidatePath("/analytics");
+  revalidatePath("/food");
 }
 
 async function verifyReferences(
