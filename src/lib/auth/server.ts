@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { io } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 
@@ -33,6 +34,12 @@ type ProfileRow = {
  * without repeating network round-trips.
  */
 export const getCurrentUser = cache(async (): Promise<AuthUser | null> => {
+  // Supabase Auth checks session expiry with Date.now(). With Partial
+  // Prefetching enabled, that synchronous read happens after cookies() has
+  // resolved during a runtime prerender, which Next.js rejects as unstable
+  // sync IO. Mark the auth read as request-time before calling Supabase.
+  await io();
+
   try {
     const supabase = await createClient();
     const {
