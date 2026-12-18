@@ -134,7 +134,8 @@ export function BudgetsPageView({ result }: BudgetsPageViewProps) {
     );
   }
 
-  const { items, categories, summaries, analytics, today } = result.data;
+  const { items, categories, summaries, analytics, today, timezone } =
+    result.data;
   const summary = summaries.primary;
 
   const currentItems = items
@@ -274,7 +275,8 @@ export function BudgetsPageView({ result }: BudgetsPageViewProps) {
             </div>
             <p className="max-w-3xl text-xs leading-5 text-muted-foreground">
               {snapshotNote} Totals only count expense transactions within each
-              budget&apos;s inclusive dates.
+              budget&apos;s inclusive dates, with today determined in your
+              profile timezone ({timezone}).
             </p>
           </div>
 

@@ -1,13 +1,20 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AnimatePresence } from "framer-motion";
-import { RotateCcw, ScanLine, Shield } from "lucide-react";
+import { History, RotateCcw, ScanLine, Shield } from "lucide-react";
 import { toast } from "sonner";
+import {
+  completeReceiptTransactionAction,
+  prepareReceiptUploadAction,
+} from "@/app/actions/receipt-persistence";
 import { checkReceiptDuplicatesAction } from "@/app/actions/receipt-duplicates";
 import { PageHeader } from "@/components/layout/page-header";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { uploadReceiptImageToSignedUrl } from "@/lib/receipts/browser-upload";
 import { buildDuplicateErrorResult } from "@/lib/receipts/duplicate-detection/matching";
 import type { DuplicateDetectionResult } from "@/lib/receipts/duplicate-detection/types";
 import { runReceiptOcr, validateReceiptImageFile } from "@/lib/receipts/ocr";
@@ -22,14 +29,19 @@ import type {
   ReceiptReviewValues,
   ValidatedReceiptReview,
 } from "@/lib/receipts/review-schema";
+import { sanitizeExtractedSummary } from "@/lib/receipts/sanitizer";
 import type { ParsedReceipt } from "@/lib/receipts/types";
 import type {
   CategoryOption,
   PaymentMethodOption,
 } from "@/lib/transactions/types";
-import { ReceiptFinalReview } from "./receipt-final-review";
+import {
+  ReceiptFinalReview,
+  type SavedReceiptInfo,
+} from "./receipt-final-review";
 import { ReceiptOcrProgress } from "./receipt-ocr-progress";
 import { ReceiptReviewForm } from "./receipt-review-form";
+import type { ReceiptSavePhase } from "./receipt-save-progress";
 import { ReceiptUpload } from "./receipt-upload";
 
 type ScanStatus = "idle" | "processing" | "completed" | "error" | "cancelled";
@@ -65,6 +77,7 @@ export function ReceiptScannerView({
   paymentMethods = [],
   referenceLoadError = null,
 }: ReceiptScannerViewProps) {
+  const router = useRouter();
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [dimensions, setDimensions] = useState<{
@@ -94,12 +107,23 @@ export function ReceiptScannerView({
   const [duplicateState, setDuplicateState] = useState<DuplicateCheckState>(
     INITIAL_DUPLICATE_STATE,
   );
+  const [savePhase, setSavePhase] = useState<ReceiptSavePhase>("idle");
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveCleanupWarning, setSaveCleanupWarning] = useState<string | null>(
+    null,
+  );
+  const [savedInfo, setSavedInfo] = useState<SavedReceiptInfo | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const processingLockRef = useRef(false);
   const sessionCounterRef = useRef(0);
   const duplicateRequestSeqRef = useRef(0);
   const duplicateLockRef = useRef(false);
+  const pendingAttemptRef = useRef<{
+    receiptId: string;
+    storagePath: string;
+  } | null>(null);
+  const saveLockRef = useRef(false);
 
   useEffect(() => {
     return () => {
@@ -116,6 +140,18 @@ export function ReceiptScannerView({
     };
   }, []);
 
+  const resetSaveFeedback = () => {
+    setSavePhase("idle");
+    setSaveError(null);
+    setSaveCleanupWarning(null);
+    setSavedInfo(null);
+  };
+
+  const resetAllSaveState = () => {
+    pendingAttemptRef.current = null;
+    resetSaveFeedback();
+  };
+
   const invalidateDuplicateState = () => {
     duplicateRequestSeqRef.current += 1;
     duplicateLockRef.current = false;
@@ -123,6 +159,7 @@ export function ReceiptScannerView({
   };
 
   const resetExtractionState = () => {
+    resetAllSaveState();
     setScanStatus("idle");
     setProgressStage("validating");
     setProgressValue(0);
@@ -187,8 +224,160 @@ export function ReceiptScannerView({
     }
   };
 
+  const handleSaveTransaction = async () => {
+    if (saveLockRef.current || reviewStep === "confirmed") {
+      return;
+    }
+
+    if (
+      !selectedFile ||
+      !parsedResult ||
+      !reviewDraft ||
+      !reviewDraft.validatedValues
+    ) {
+      setSavePhase("failed");
+      setSaveError(
+        "The reviewed receipt details are no longer available. Re-scan the receipt to save it.",
+      );
+      return;
+    }
+
+    saveLockRef.current = true;
+    const fileMetadata = {
+      originalFilename: selectedFile.name,
+      mimeType: selectedFile.type,
+      fileSize: selectedFile.size,
+    };
+    const review = reviewDraft.rawValues;
+    const refundDetected = parsedResult.parsed.transactionType === "refund";
+    const extractedSummary = sanitizeExtractedSummary(parsedResult.parsed);
+    const duplicateAcknowledged = duplicateState.acknowledged;
+
+    setSaveError(null);
+    setSaveCleanupWarning(null);
+    setSavePhase("validating");
+
+    try {
+      let attempt = pendingAttemptRef.current;
+
+      if (!attempt) {
+        const prep = await prepareReceiptUploadAction({
+          review,
+          file: fileMetadata,
+          duplicateAcknowledged,
+          refundDetected,
+        });
+
+        if (!prep.ok) {
+          if (prep.duplicateResult) {
+            setDuplicateState({
+              isChecking: false,
+              result: prep.duplicateResult,
+              acknowledged: false,
+            });
+          }
+          setSavePhase("failed");
+          setSaveError(prep.error);
+          return;
+        }
+
+        setDuplicateState((prev) => ({
+          isChecking: false,
+          result: prep.duplicateResult,
+          acknowledged: prev.acknowledged,
+        }));
+
+        setSavePhase("uploading_receipt");
+        const uploaded = await uploadReceiptImageToSignedUrl(
+          prep.storagePath,
+          prep.uploadToken,
+          selectedFile,
+        );
+
+        if (!uploaded.ok) {
+          setSavePhase("failed");
+          setSaveError(uploaded.error);
+          return;
+        }
+
+        attempt = {
+          receiptId: prep.receiptId,
+          storagePath: prep.storagePath,
+        };
+        pendingAttemptRef.current = attempt;
+      }
+
+      setSavePhase("saving_transaction");
+
+      let completeRes;
+      try {
+        completeRes = await completeReceiptTransactionAction({
+          receiptId: attempt.receiptId,
+          storagePath: attempt.storagePath,
+          review,
+          file: fileMetadata,
+          duplicateAcknowledged,
+          refundDetected,
+          extractedSummary,
+        });
+      } catch {
+        // The outcome is unknown. Keep the same receipt attempt so Retry
+        // reconciles against the owner receipt row instead of creating a
+        // second transaction.
+        setSavePhase("failed");
+        setSaveError(
+          "Connection interrupted while saving. Click Retry to verify whether the transaction was saved before starting again.",
+        );
+        return;
+      }
+
+      if (completeRes.ok) {
+        pendingAttemptRef.current = null;
+        setSavedInfo({
+          transactionId: completeRes.transactionId,
+          receiptId: completeRes.receiptId,
+          alreadySaved: completeRes.alreadySaved,
+        });
+        setSavePhase("saved");
+        setSaveError(null);
+        setSaveCleanupWarning(null);
+        setReviewStep("confirmed");
+        toast.success(
+          completeRes.alreadySaved
+            ? "This transaction was already saved and has been reconciled."
+            : "Transaction saved and receipt linked securely.",
+        );
+        router.refresh();
+        return;
+      }
+
+      if (completeRes.storageCleaned === true) {
+        pendingAttemptRef.current = null;
+      }
+
+      if (completeRes.requiresDuplicateAck && completeRes.duplicateResult) {
+        setDuplicateState({
+          isChecking: false,
+          result: completeRes.duplicateResult,
+          acknowledged: false,
+        });
+      }
+
+      setSavePhase("failed");
+      setSaveError(completeRes.error);
+      setSaveCleanupWarning(completeRes.cleanupWarning ?? null);
+    } catch {
+      setSavePhase("failed");
+      setSaveError(
+        "Could not start the secure receipt save. No transaction was created; please retry.",
+      );
+    } finally {
+      saveLockRef.current = false;
+    }
+  };
+
   const handleFileSelect = (file: File) => {
-    if (processingLockRef.current) {
+    if (processingLockRef.current || saveLockRef.current) {
       return;
     }
 
@@ -206,7 +395,7 @@ export function ReceiptScannerView({
   };
 
   const handleFileRemove = () => {
-    if (processingLockRef.current) {
+    if (processingLockRef.current || saveLockRef.current) {
       return;
     }
     setValidationError(null);
@@ -221,7 +410,7 @@ export function ReceiptScannerView({
   };
 
   const handleRunOcr = async () => {
-    if (!selectedFile || processingLockRef.current) {
+    if (!selectedFile || processingLockRef.current || saveLockRef.current) {
       return;
     }
 
@@ -232,6 +421,7 @@ export function ReceiptScannerView({
     setOcrError(null);
     setEmptyOcrNotice(null);
     setParsedResult(null);
+    resetAllSaveState();
     setReviewStep("scanner");
     setReviewDraft(null);
     invalidateDuplicateState();
@@ -314,6 +504,11 @@ export function ReceiptScannerView({
   };
 
   const isProcessing = scanStatus === "processing";
+  const isSaving =
+    savePhase === "validating" ||
+    savePhase === "uploading_receipt" ||
+    savePhase === "saving_transaction" ||
+    savePhase === "linking_receipt";
   const panelTitle =
     reviewStep === "edit"
       ? "Review & edit transaction"
@@ -327,17 +522,26 @@ export function ReceiptScannerView({
     reviewStep === "edit"
       ? "Verify OCR suggestions and complete required fields before duplicate checking."
       : reviewStep === "final"
-        ? "Review duplicate results and confirm your local review decision."
+        ? "Review duplicate results, then save your transaction and private receipt."
         : reviewStep === "confirmed"
-          ? "Transaction details have been reviewed. No transaction has been saved yet."
-          : "Runs offline in a Web Worker — images stay in browser memory until you choose what to do next.";
+          ? "Transaction saved and receipt linked. Preview or manage the archived image in Receipt History."
+          : "Runs offline in a Web Worker — images stay in browser memory until you click Save Transaction.";
 
   return (
     <div className="space-y-6">
       <PageHeader
         eyebrow="Workspace"
         title="Receipt Scanner"
-        description="Scan UPI screenshots or printed Indian receipts locally in your browser, verify duplicates, and review the extracted transaction details."
+        description="Scan UPI screenshots or printed Indian receipts locally in your browser, verify duplicates, review the extracted details, and save the transaction with its private receipt image."
+        actions={
+          <Link
+            href="/receipts/history"
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-border bg-surface px-4 text-sm font-medium text-foreground shadow-[0_1px_2px_rgba(12,21,18,0.03)] transition-colors hover:bg-surface-muted"
+          >
+            <History className="size-4" aria-hidden="true" />
+            Receipt History
+          </Link>
+        }
       />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -347,7 +551,7 @@ export function ReceiptScannerView({
             previewUrl={previewUrl}
             dimensions={dimensions}
             validationError={validationError}
-            disabled={isProcessing}
+            disabled={isProcessing || isSaving}
             onFileSelect={handleFileSelect}
             onFileRemove={handleFileRemove}
             onDimensionsLoaded={setDimensions}
@@ -510,6 +714,10 @@ export function ReceiptScannerView({
               duplicateResult={duplicateState.result}
               duplicateAcknowledged={duplicateState.acknowledged}
               confirmed={reviewStep === "confirmed"}
+              savePhase={savePhase}
+              saveError={saveError}
+              saveCleanupWarning={saveCleanupWarning}
+              savedInfo={savedInfo}
               onAcknowledgeDuplicateChange={(checked) =>
                 setDuplicateState((prev) => ({ ...prev, acknowledged: checked }))
               }
@@ -519,14 +727,18 @@ export function ReceiptScannerView({
                 }
               }}
               onEdit={() => {
+                resetSaveFeedback();
                 setReviewStep("edit");
               }}
               onBack={() => {
+                resetSaveFeedback();
                 setReviewStep("edit");
               }}
-              onConfirmReview={() => {
-                setReviewStep("confirmed");
-                toast.success("Review confirmed locally. No transaction was saved.");
+              onSave={() => {
+                void handleSaveTransaction();
+              }}
+              onRetrySave={() => {
+                void handleSaveTransaction();
               }}
               onScanAnother={handleFileRemove}
             />

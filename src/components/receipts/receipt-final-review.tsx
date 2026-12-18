@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import {
   ArrowLeft,
+  ArrowRight,
   Calendar,
   CheckCircle2,
   Clock,
@@ -9,6 +11,7 @@ import {
   FileImage,
   FileText,
   Hash,
+  History,
   PencilLine,
   ReceiptText,
   ShieldCheck,
@@ -37,7 +40,18 @@ import type {
   PaymentMethodOption,
 } from "@/lib/transactions/types";
 import { ReceiptDuplicateWarning } from "./receipt-duplicate-warning";
+import { ReceiptSaveButton } from "./receipt-save-button";
+import {
+  ReceiptSaveProgress,
+  type ReceiptSavePhase,
+} from "./receipt-save-progress";
 import { formatFileSizeLabel } from "./scanner-helpers";
+
+export type SavedReceiptInfo = Readonly<{
+  transactionId: string;
+  receiptId: string;
+  alreadySaved?: boolean;
+}>;
 
 type ReceiptFinalReviewProps = {
   review: ValidatedReceiptReview;
@@ -54,11 +68,16 @@ type ReceiptFinalReviewProps = {
   duplicateResult: DuplicateDetectionResult | null;
   duplicateAcknowledged: boolean;
   confirmed: boolean;
+  savePhase: ReceiptSavePhase;
+  saveError: string | null;
+  saveCleanupWarning: string | null;
+  savedInfo: SavedReceiptInfo | null;
   onAcknowledgeDuplicateChange: (checked: boolean) => void;
   onRecheckDuplicates: () => void;
   onEdit: () => void;
   onBack: () => void;
-  onConfirmReview: () => void;
+  onSave: () => void;
+  onRetrySave: () => void;
   onScanAnother: () => void;
 };
 
@@ -73,11 +92,16 @@ export function ReceiptFinalReview({
   duplicateResult,
   duplicateAcknowledged,
   confirmed,
+  savePhase,
+  saveError,
+  saveCleanupWarning,
+  savedInfo,
   onAcknowledgeDuplicateChange,
   onRecheckDuplicates,
   onEdit,
   onBack,
-  onConfirmReview,
+  onSave,
+  onRetrySave,
   onScanAnother,
 }: ReceiptFinalReviewProps) {
   const categoryName = resolveCategoryName(review.categoryId, categories);
@@ -86,6 +110,12 @@ export function ReceiptFinalReview({
     paymentMethods,
   );
 
+  const isSaving =
+    savePhase === "validating" ||
+    savePhase === "uploading_receipt" ||
+    savePhase === "saving_transaction" ||
+    savePhase === "linking_receipt";
+
   const needsDuplicateAck =
     duplicateResult?.status === "checked" &&
     (duplicateResult.classification === "HIGH" ||
@@ -93,6 +123,7 @@ export function ReceiptFinalReview({
 
   const confirmDisabled =
     confirmed ||
+    isSaving ||
     isCheckingDuplicates ||
     duplicateResult?.status === "error" ||
     (needsDuplicateAck && !duplicateAcknowledged);
@@ -183,7 +214,8 @@ export function ReceiptFinalReview({
         <p className="mt-1 leading-5">
           Verify the transaction fields, duplicate detection status, and
           attached receipt image below. Nothing is saved until you click{" "}
-          <span className="font-medium text-foreground">Confirm Review</span>.
+          <span className="font-medium text-foreground">Save Transaction</span>
+          .
         </p>
       </div>
 
@@ -195,6 +227,19 @@ export function ReceiptFinalReview({
           onAcknowledgeChange={onAcknowledgeDuplicateChange}
           onReturnToEdit={onEdit}
           onRecheck={onRecheckDuplicates}
+        />
+      ) : null}
+
+      {!confirmed && savePhase !== "idle" ? (
+        <ReceiptSaveProgress
+          phase={savePhase}
+          errorMessage={saveError}
+          cleanupWarning={saveCleanupWarning}
+          onRetry={
+            needsDuplicateAck || duplicateResult?.status === "error"
+              ? undefined
+              : onRetrySave
+          }
         />
       ) : null}
 
@@ -253,16 +298,46 @@ export function ReceiptFinalReview({
 
       {confirmed ? (
         <Alert variant="success">
-          <div className="flex items-start gap-2 space-y-1">
-            <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-accent-strong" aria-hidden="true" />
-            <div>
-            <p className="font-semibold text-foreground">
-              Review confirmed locally
-            </p>
-            <p>
-              Your transaction details have been reviewed. No transaction has
-              been saved yet.
-            </p>
+          <div className="space-y-3" aria-label="Transaction saved successfully">
+            <div className="flex items-start gap-2">
+              <CheckCircle2
+                className="mt-0.5 size-4 shrink-0 text-accent-strong"
+                aria-hidden="true"
+              />
+              <div className="space-y-1">
+                <p className="font-semibold text-foreground">
+                  {savedInfo?.alreadySaved
+                    ? "Transaction was already saved"
+                    : "Transaction saved & receipt linked"}
+                </p>
+                <p>
+                  Your transaction is in your ledger and the receipt image is
+                  stored privately. You can preview or delete the receipt from
+                  Receipt History at any time.
+                </p>
+                {savedInfo ? (
+                  <p className="break-all font-mono text-[11px] text-muted-foreground">
+                    Transaction {savedInfo.transactionId} · Receipt{" "}
+                    {savedInfo.receiptId}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Link
+                href="/receipts/history"
+                className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-border bg-surface px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-muted"
+              >
+                <History className="size-3.5" aria-hidden="true" />
+                View Receipt History
+              </Link>
+              <Link
+                href="/transactions"
+                className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-border bg-surface px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-muted"
+              >
+                View Transactions
+                <ArrowRight className="size-3.5" aria-hidden="true" />
+              </Link>
             </div>
           </div>
         </Alert>
@@ -273,8 +348,10 @@ export function ReceiptFinalReview({
             aria-hidden="true"
           />
           <p>
-            Confirm Review records only your local review decision. No database
-            or Storage write occurs in this phase.
+            Save Transaction validates the reviewed fields again, uploads the
+            image to your private receipts bucket, creates the ledger
+            transaction, and links the receipt only after you click the button.
+            Raw OCR text is never stored.
           </p>
         </div>
       )}
@@ -284,7 +361,7 @@ export function ReceiptFinalReview({
             <Button
               type="button"
               variant="secondary"
-              disabled={confirmed}
+              disabled={confirmed || isSaving}
               className="w-full sm:w-auto"
               onClick={onBack}
             >
@@ -294,7 +371,7 @@ export function ReceiptFinalReview({
             <Button
               type="button"
               variant="ghost"
-              disabled={confirmed}
+              disabled={confirmed || isSaving}
               className="w-full sm:w-auto"
               onClick={onEdit}
             >
@@ -303,15 +380,11 @@ export function ReceiptFinalReview({
             </Button>
           </div>
           {!confirmed ? (
-            <Button
-              type="button"
-              variant="primary"
+            <ReceiptSaveButton
+              isSaving={isSaving}
               disabled={confirmDisabled}
-              onClick={onConfirmReview}
-            >
-              <CheckCircle2 className="size-4" aria-hidden="true" />
-              Confirm Review
-            </Button>
+              onClick={onSave}
+            />
           ) : (
             <Button
               type="button"

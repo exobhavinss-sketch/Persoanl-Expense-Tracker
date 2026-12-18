@@ -78,6 +78,8 @@ export function BudgetIcon({
     return <Wallet className={className} strokeWidth={1.9} aria-hidden="true" />;
   }
 
+  // createElement avoids the React compiler lint rule treating a statically
+  // resolved icon component as one created during render.
   return createElement(getCategoryIcon(categoryIcon), {
     className,
     strokeWidth: 1.9,

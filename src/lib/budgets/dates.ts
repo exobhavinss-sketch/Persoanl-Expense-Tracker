@@ -51,11 +51,10 @@ function toIsoDate(date: Date): string {
 }
 
 /**
- * Returns today's calendar date (YYYY-MM-DD) in the profile's IANA timezone so
- * server-rendered budget status matches the user's local day. Falls back to
- * Asia/Kolkata, then UTC if the stored timezone is invalid.
+ * Returns the first usable IANA timezone from the profile value, falling back
+ * to Asia/Kolkata and then UTC if the stored timezone is invalid.
  */
-export function getTodayInTimeZone(timeZone?: string | null): string {
+export function resolveTimeZone(timeZone?: string | null): string {
   const normalized = timeZone?.trim();
   const candidates = normalized
     ? [normalized, DEFAULT_TIMEZONE, "UTC"]
@@ -63,27 +62,45 @@ export function getTodayInTimeZone(timeZone?: string | null): string {
 
   for (const candidate of candidates) {
     try {
-      const formatter = new Intl.DateTimeFormat("en-CA", {
-        timeZone: candidate,
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-      });
-      const parts = formatter.formatToParts(new Date());
-      const year = parts.find((part) => part.type === "year")?.value;
-      const month = parts.find((part) => part.type === "month")?.value;
-      const day = parts.find((part) => part.type === "day")?.value;
-
-      if (year && month && day) {
-        const iso = `${year}-${month}-${day}`;
-
-        if (isValidIsoDateString(iso)) {
-          return iso;
-        }
-      }
+      new Intl.DateTimeFormat("en-US", { timeZone: candidate }).format();
+      return candidate;
     } catch {
       // Try the next safe timezone fallback.
     }
+  }
+
+  return "UTC";
+}
+
+/**
+ * Returns today's calendar date (YYYY-MM-DD) in the profile's IANA timezone so
+ * server-rendered budget status matches the user's local day. Falls back to
+ * Asia/Kolkata, then UTC if the stored timezone is invalid.
+ */
+export function getTodayInTimeZone(timeZone?: string | null): string {
+  const resolved = resolveTimeZone(timeZone);
+
+  try {
+    const formatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone: resolved,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    const parts = formatter.formatToParts(new Date());
+    const year = parts.find((part) => part.type === "year")?.value;
+    const month = parts.find((part) => part.type === "month")?.value;
+    const day = parts.find((part) => part.type === "day")?.value;
+
+    if (year && month && day) {
+      const iso = `${year}-${month}-${day}`;
+
+      if (isValidIsoDateString(iso)) {
+        return iso;
+      }
+    }
+  } catch {
+    // Fall through to the server-local fallback below.
   }
 
   const now = new Date();

@@ -9,11 +9,11 @@ import {
   type BudgetDbRow,
 } from "@/lib/budgets/calculations";
 import {
-  DEFAULT_TIMEZONE,
   getMonthRange,
   getRecentWeekRanges,
   getTodayInTimeZone,
   isValidIsoDateString,
+  resolveTimeZone,
 } from "@/lib/budgets/dates";
 import type {
   BudgetCategoryOption,
@@ -153,7 +153,7 @@ export async function getBudgetsPageData(
   timeZone?: string | null,
 ): Promise<DataResult<BudgetsPageData>> {
   const today = getTodayInTimeZone(timeZone);
-  const displayTimeZone = timeZone?.trim() || DEFAULT_TIMEZONE;
+  const displayTimeZone = resolveTimeZone(timeZone);
 
   try {
     const supabase = await createClient();
