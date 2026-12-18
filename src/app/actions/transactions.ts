@@ -78,6 +78,7 @@ function revalidateLedgerPaths(): void {
   revalidatePath("/transactions");
   revalidatePath("/income");
   revalidatePath("/expenses");
+  revalidatePath("/budgets");
 }
 
 async function verifyReferences(

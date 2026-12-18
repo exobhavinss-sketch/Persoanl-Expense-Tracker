@@ -15,6 +15,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
+import { BudgetSummaryCard } from "@/components/dashboard/budget-summary-card";
 import {
   getCategoryIcon,
   SpendingBadge,
@@ -24,6 +25,7 @@ import { Alert } from "@/components/ui/alert";
 import { buttonStyles } from "@/components/ui/button";
 import { getFirstName, getInitials } from "@/lib/auth/display";
 import { getCurrentProfile, requireUser } from "@/lib/auth/server";
+import { getDashboardBudgetSnapshot } from "@/lib/budgets/queries";
 import {
   formatINRFromCents,
   formatTransactionDate,
@@ -62,7 +64,7 @@ const WORKSPACE_LINKS = [
   {
     href: "/budgets",
     label: "Budgets",
-    description: "Monthly limits and progress by category.",
+    description: "Weekly or monthly limits with live progress.",
     icon: PiggyBank,
   },
   {
@@ -81,9 +83,10 @@ const WORKSPACE_LINKS = [
 
 export default async function DashboardPage() {
   const user = await requireUser();
-  const [profile, dashboardResult] = await Promise.all([
-    getCurrentProfile(),
+  const profile = await getCurrentProfile();
+  const [dashboardResult, budgetSnapshotResult] = await Promise.all([
     getDashboardData(user.id),
+    getDashboardBudgetSnapshot(user.id, profile?.timezone),
   ]);
 
   const dashboard = dashboardResult.ok ? dashboardResult.data : null;
@@ -107,7 +110,6 @@ export default async function DashboardPage() {
         dashboard && dashboard.balanceCents < 0
           ? "text-danger"
           : "text-foreground",
-      pending: false,
     },
     {
       label: "Total income",
@@ -117,7 +119,6 @@ export default async function DashboardPage() {
         ? formatINRFromCents(dashboard.totalIncomeCents)
         : null,
       valueClassName: "text-accent-strong",
-      pending: false,
     },
     {
       label: "Total expenses",
@@ -127,15 +128,6 @@ export default async function DashboardPage() {
         ? formatINRFromCents(dashboard.totalExpensesCents)
         : null,
       valueClassName: "text-foreground",
-      pending: false,
-    },
-    {
-      label: "Budgets",
-      icon: PiggyBank,
-      caption: "Monthly limits by category",
-      value: null,
-      valueClassName: "text-muted-foreground/45",
-      pending: true,
     },
   ] as const;
 
@@ -166,7 +158,7 @@ export default async function DashboardPage() {
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {summaryCards.map(
-              ({ label, icon: Icon, caption, value, valueClassName, pending }) => (
+              ({ label, icon: Icon, caption, value, valueClassName }) => (
                 <article
                   key={label}
                   className="rounded-2xl border border-border bg-surface p-4 shadow-[0_1px_2px_rgba(12,21,18,0.04)]"
@@ -194,17 +186,16 @@ export default async function DashboardPage() {
                       className={`mt-3 text-2xl font-semibold tracking-[-0.03em] ${valueClassName}`}
                     >
                       <span aria-hidden="true">—</span>
-                      <span className="sr-only">
-                        {pending ? "Not connected yet" : "Unavailable"}
-                      </span>
+                      <span className="sr-only">Unavailable</span>
                     </p>
                   )}
                   <p className="mt-1 text-[11px] text-muted-foreground/80">
-                    {pending ? `${caption} · Coming in a later phase` : caption}
+                    {caption}
                   </p>
                 </article>
               ),
             )}
+            <BudgetSummaryCard result={budgetSnapshotResult} />
           </div>
         </section>
 
