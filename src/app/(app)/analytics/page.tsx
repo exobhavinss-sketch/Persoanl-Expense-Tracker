@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
-import { ChartPie } from "lucide-react";
-import { ModulePlaceholder } from "@/components/layout/module-placeholder";
-import { PageHeader } from "@/components/layout/page-header";
-import { requireUser } from "@/lib/auth/server";
+import { AnalyticsPageView } from "@/components/analytics/analytics-page-view";
+import { getCurrentProfile, requireUser } from "@/lib/auth/server";
+import { getTodayInTimeZone } from "@/lib/budgets/dates";
+import { getAnalyticsPageData } from "@/lib/analytics/queries";
+import { parseAnalyticsQuery } from "@/lib/analytics/validation";
+import type { SearchParamsRecord } from "@/lib/transactions/filters";
 
 export const metadata: Metadata = {
   title: "Analytics",
@@ -10,22 +12,25 @@ export const metadata: Metadata = {
 
 export const instant = false;
 
-export default async function AnalyticsPage() {
-  await requireUser();
+type AnalyticsPageProps = {
+  searchParams: Promise<SearchParamsRecord>;
+};
 
-  return (
-    <>
-      <PageHeader
-        eyebrow="Workspace"
-        title="Analytics"
-        description="See trends and breakdowns across income, spending, and budgets."
-      />
-      <ModulePlaceholder
-        icon={ChartPie}
-        title="Financial insights"
-        description="A protected analytics workspace for understanding your habits over time."
-        detail="Charts and financial insights will be connected in a later phase once real transaction data is available."
-      />
-    </>
-  );
+export default async function AnalyticsPage({
+  searchParams,
+}: AnalyticsPageProps) {
+  const user = await requireUser();
+  const profile = await getCurrentProfile();
+  const params = await searchParams;
+
+  const today = getTodayInTimeZone(profile?.timezone);
+  const query = parseAnalyticsQuery(params, today);
+  const grainExplicit =
+    typeof params.grain === "string" && params.grain.trim().length > 0;
+
+  const result = await getAnalyticsPageData(user.id, query, profile?.timezone, {
+    grainExplicit,
+  });
+
+  return <AnalyticsPageView result={result} />;
 }

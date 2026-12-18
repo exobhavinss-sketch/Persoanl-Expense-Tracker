@@ -15,6 +15,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
+import { AnalyticsSummaryCard } from "@/components/dashboard/analytics-summary-card";
 import { BudgetSummaryCard } from "@/components/dashboard/budget-summary-card";
 import {
   getCategoryIcon,
@@ -25,6 +26,7 @@ import { Alert } from "@/components/ui/alert";
 import { buttonStyles } from "@/components/ui/button";
 import { getFirstName, getInitials } from "@/lib/auth/display";
 import { getCurrentProfile, requireUser } from "@/lib/auth/server";
+import { getDashboardAnalyticsSnapshot } from "@/lib/analytics/queries";
 import { getDashboardBudgetSnapshot } from "@/lib/budgets/queries";
 import {
   formatINRFromCents,
@@ -84,10 +86,12 @@ const WORKSPACE_LINKS = [
 export default async function DashboardPage() {
   const user = await requireUser();
   const profile = await getCurrentProfile();
-  const [dashboardResult, budgetSnapshotResult] = await Promise.all([
-    getDashboardData(user.id),
-    getDashboardBudgetSnapshot(user.id, profile?.timezone),
-  ]);
+  const [dashboardResult, budgetSnapshotResult, analyticsSnapshotResult] =
+    await Promise.all([
+      getDashboardData(user.id),
+      getDashboardBudgetSnapshot(user.id, profile?.timezone),
+      getDashboardAnalyticsSnapshot(user.id, profile?.timezone),
+    ]);
 
   const dashboard = dashboardResult.ok ? dashboardResult.data : null;
   const dashboardError = dashboardResult.ok
@@ -307,6 +311,8 @@ export default async function DashboardPage() {
             </ul>
           )}
         </section>
+
+        <AnalyticsSummaryCard result={analyticsSnapshotResult} />
 
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
           <section className="rounded-2xl border border-border bg-surface p-5 shadow-[0_1px_2px_rgba(12,21,18,0.04)] sm:p-6">
