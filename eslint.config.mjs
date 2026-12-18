@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Self-hosted vendor binaries for local browser OCR (tesseract.js / tesseract.js-core):
+    "public/tesseract/**",
   ]),
 ]);
 

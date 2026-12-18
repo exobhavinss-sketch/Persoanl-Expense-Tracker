@@ -374,3 +374,43 @@ export async function getDashboardData(
     return { ok: false, error: DASHBOARD_LOAD_ERROR };
   }
 }
+
+export const REFERENCE_OPTIONS_LOAD_ERROR =
+  "We couldn't load your categories and payment methods right now. Please try again.";
+
+export async function getTransactionReferenceOptions(
+  userId: string,
+): Promise<
+  DataResult<{
+    categories: CategoryOption[];
+    paymentMethods: PaymentMethodOption[];
+  }>
+> {
+  try {
+    const supabase = await createClient();
+    const [categoriesResult, paymentMethodsResult] = await Promise.all(
+      buildReferenceQueries(supabase, userId),
+    );
+
+    if (categoriesResult.error || paymentMethodsResult.error) {
+      return { ok: false, error: REFERENCE_OPTIONS_LOAD_ERROR };
+    }
+
+    const categories = (
+      (categoriesResult.data ?? []) as CategoryRow[]
+    ).map(mapCategoryRow);
+    const paymentMethods = (
+      (paymentMethodsResult.data ?? []) as PaymentMethodRow[]
+    ).map(mapPaymentMethodRow);
+
+    return {
+      ok: true,
+      data: {
+        categories,
+        paymentMethods,
+      },
+    };
+  } catch {
+    return { ok: false, error: REFERENCE_OPTIONS_LOAD_ERROR };
+  }
+}

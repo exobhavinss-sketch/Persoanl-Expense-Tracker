@@ -10,6 +10,7 @@ import {
   LayoutDashboard,
   Menu,
   PiggyBank,
+  ScanLine,
   Settings,
   TrendingDown,
   TrendingUp,
@@ -39,6 +40,7 @@ const NAV_ITEMS = [
   { href: "/budgets", label: "Budgets", icon: PiggyBank },
   { href: "/analytics", label: "Analytics", icon: ChartPie },
   { href: "/food", label: "Food", icon: UtensilsCrossed },
+  { href: "/receipts", label: "Receipts", icon: ScanLine },
   { href: "/settings", label: "Settings", icon: Settings },
 ] as const;
 

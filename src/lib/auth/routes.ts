@@ -6,6 +6,7 @@ export const PROTECTED_ROUTE_PREFIXES = [
   "/budgets",
   "/analytics",
   "/food",
+  "/receipts",
   "/settings",
 ] as const;
 
